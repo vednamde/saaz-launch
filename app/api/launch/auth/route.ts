@@ -12,12 +12,14 @@ type Entry = { started: number; count: number };
 const globalState = globalThis as typeof globalThis & { launchPinRates?: Map<string, Entry> };
 const rates = (globalState.launchPinRates ??= new Map());
 
-function developmentUnlock() {
-  return process.env.NODE_ENV !== "production" && !process.env.LAUNCH_ADMIN_PIN;
+const defaultAdminPin = "SAAZ";
+
+function configuredPin() {
+  return process.env.LAUNCH_ADMIN_PIN || defaultAdminPin;
 }
 
 function signature(timestamp: string) {
-  return createHmac("sha256", process.env.LAUNCH_ADMIN_PIN || "saaz-launch-local-development").update(timestamp).digest("base64url");
+  return createHmac("sha256", configuredPin()).update(timestamp).digest("base64url");
 }
 
 function validCookie(value: string | undefined) {
@@ -54,8 +56,7 @@ function spendAttempt(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const openInDev = developmentUnlock();
-  return json({ authenticated: openInDev || validCookie(request.cookies.get(cookieName)?.value), warning: openInDev ? "LAUNCH_ADMIN_PIN is not set; the development panel is unlocked." : null });
+  return json({ authenticated: validCookie(request.cookies.get(cookieName)?.value), warning: null });
 }
 
 export async function POST(request: NextRequest) {
@@ -65,10 +66,8 @@ export async function POST(request: NextRequest) {
     result.headers.set("Retry-After", String(rate.retry));
     return result;
   }
-  if (developmentUnlock()) return json({ authenticated: true, warning: "LAUNCH_ADMIN_PIN is not set; the development panel is unlocked." });
 
-  const configured = process.env.LAUNCH_ADMIN_PIN;
-  if (!configured) return json({ error: "Launch admin access is not configured on this server." }, 503);
+  const configured = configuredPin();
   let supplied = "";
   try {
     const body: unknown = await request.json();
